@@ -18,13 +18,11 @@ Below Local proxy, click green Start Claude proxy to back up and configure Deskt
 
 [Setup, proxy configuration and removal](docs/exit-ip-protection.md) · [Development verification](docs/版本/出口IP保护开发管理.md)
 
-## v1.3.4 release notes
+## v1.3.5 release notes
 
-- Reduce `/api/oauth/usage` HTTP 429 rate limits: automatic refresh now polls only while Claude is in the foreground, when opening the panel, on initial startup without a snapshot, or when an availability alert is due. Normal interval is 10 minutes; due reset/alert confirmation is 3 minutes (20-minute stale threshold).
-- Pause automatic retries on `auth_required` / `auth_expired` until a manual recheck, and respect numeric `Retry-After` headers on 429 responses.
-- Integrate usage queries with Exit IP protection: block usage requests while protection is enabled and not allowed, and route allowed usage requests through `http://127.0.0.1:18197`.
+With protection enabled, easy-claude restarts an exited protection service after about five seconds. **Check again** restarts it immediately. Forwarding resumes only after a fresh exit IP check matches the allowlist.
 
-[Release history](CHANGELOG.md) · [1.3.4 verification](docs/版本/1.3.4开发管理.md)
+[Release history](CHANGELOG.md)
 
 ## Install and run
 

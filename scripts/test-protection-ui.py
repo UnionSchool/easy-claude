@@ -29,7 +29,7 @@ entry = r'''
   let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
   func drain() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
   func wait(_ check: () -> Bool) {
-   let deadline = Date().addingTimeInterval(5)
+   let deadline = Date().addingTimeInterval(8)
    while !check() && Date() < deadline { drain() }
    precondition(check())
   }
@@ -108,9 +108,34 @@ entry = r'''
   precondition(owner.protectionStateText.contains("Unprotected") || owner.protectionStateText.contains("未受保护"))
   try owner.protectionInput?.close()
   wait { owner.protectionProcess == nil }
-  precondition(owner.protectionError != nil)
+  precondition(owner.protectionError != nil && !owner.protectionIsAllowed)
+  owner.maintainProtectionService()
+  precondition(owner.protectionProcess == nil)
+  wait {
+   owner.maintainProtectionService()
+   return owner.protectionProcess != nil
+  }
+  let restarted = owner.protectionProcess
+  precondition(!owner.protectionIsAllowed)
+  wait { owner.protectionIsAllowed }
+  try owner.protectionInput?.close()
+  wait { owner.protectionProcess == nil }
+  owner.refreshNetworkIP()
+  precondition(owner.protectionProcess != nil && owner.protectionProcess !== restarted && !owner.protectionIsAllowed)
+  wait { owner.protectionIsAllowed }
+  owner.refreshNetworkIP()
+  wait { owner.protectionReport?.state == "checking" }
+  precondition(!owner.protectionIsAllowed)
+  wait { owner.protectionIsAllowed }
+  owner.setProtectionEnabled(false)
+  wait { owner.protectionReport?.state == "off" }
+  try owner.protectionInput?.close()
+  wait { owner.protectionProcess == nil }
+  owner.protectionRestartAfter = 0
+  owner.maintainProtectionService()
+  precondition(owner.protectionProcess == nil)
   precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == front)
-  print("PASS protection toggle on/off persistence, missing config, service failure, zh/en offscreen panel; no foreground change")
+  print("PASS protection toggle persistence, automatic and manual service recovery, recheck, zh/en offscreen panel; no foreground change")
  }
 }
 '''
@@ -123,7 +148,10 @@ lines.on('line', line => {
  if(command.action === 'fixtureChanged') console.log(JSON.stringify({state:'blocked',reason:'出口不在白名单',ready:false,ip:'198.51.100.20',checkedAt:new Date().toISOString()}));
  else if(command.action === 'fixtureTimeout') console.log(JSON.stringify({state:'blocked',reason:'检测超时',ready:false,ip:'198.51.100.20'}));
  else if(command.action === 'fixtureFault') console.log(JSON.stringify({state:'fault',reason:'测试故障',ready:false}));
- else console.log(JSON.stringify({state:command.enabled ? 'allowed':'off',ready:!!command.enabled,ip:'203.0.113.1',checkedAt:new Date().toISOString()}));
+ else if(command.enabled || command.action === 'verify') {
+  console.log(JSON.stringify({state:'checking',ready:false}));
+  setTimeout(() => console.log(JSON.stringify({state:'allowed',ready:true,ip:'203.0.113.1',checkedAt:new Date().toISOString()})), 250);
+ } else console.log(JSON.stringify({state:'off',ready:false}));
 });
 '''
 with tempfile.TemporaryDirectory(prefix='easy-protection-ui-') as temporary:
@@ -150,6 +178,6 @@ console.log(JSON.stringify({active,configured:active,hasBackup:active,needsResta
     try:
         subprocess.run(['xcrun','swiftc','-swift-version','6','-parse-as-library','-module-cache-path',str(work/'cache'),str(source),'-o',str(binary),'-framework','AppKit'],check=True)
         subprocess.run(['codesign','--force','--sign','-',str(app)],check=True,capture_output=True)
-        subprocess.run([str(binary),shutil.which('node'),str(work/'overlay-query.js'),str(output)],check=True,timeout=30)
+        subprocess.run([str(binary),shutil.which('node'),str(work/'overlay-query.js'),str(output)],check=True,timeout=90)
     finally:
         subprocess.run(['defaults','delete',domain],capture_output=True)

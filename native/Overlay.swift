@@ -990,6 +990,7 @@ final class Overlay: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     var networkChangeTimer: Timer?
     var lastNetworkPathSignature: String?
     var protectionHeartbeat: TimeInterval = 0
+    var protectionRestartAfter: TimeInterval = 0
     let protectionPathMonitor = NWPathMonitor()
     var protectionStateText: String {
         if let protectionError { return L("未受保护：", "Unprotected: ") + protectionError }
@@ -1236,6 +1237,7 @@ final class Overlay: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
                 try? self.protectionInput?.close(); try? self.protectionOutput?.close()
                 self.protectionInput = nil; self.protectionOutput = nil; self.protectionProcess = nil
                 self.protectionReport = nil
+                self.protectionRestartAfter = ProcessInfo.processInfo.systemUptime + 5
                 if self.protectionEnabled { self.protectionError = L("保护服务已退出，受保护连接不可用。", "Protection service stopped; protected connections are unavailable.") }
                 self.resizeControls()
             }
@@ -1246,7 +1248,17 @@ final class Overlay: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             output.fileHandleForReading.readabilityHandler = nil
             try? protectionInput?.close(); try? protectionOutput?.close()
             protectionInput = nil; protectionOutput = nil; protectionProcess = nil
+            protectionRestartAfter = ProcessInfo.processInfo.systemUptime + 5
             protectionError = L("无法启动保护服务。", "Cannot start protection service.")
+        }
+    }
+    func maintainProtectionService() {
+        let uptime = ProcessInfo.processInfo.systemUptime
+        // 持续启动失败时留出间隔，避免每次面板计时器触发都重试。
+        if protectionEnabled && protectionProcess == nil && uptime >= protectionRestartAfter {
+            startProtectionService()
+        } else if protectionProcess?.isRunning == true && uptime - protectionHeartbeat >= 5 {
+            sendProtection(["action": "heartbeat"]); protectionHeartbeat = uptime
         }
     }
     @objc func launchClaudeApp() {
@@ -1322,9 +1334,7 @@ final class Overlay: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     @objc func hide() { panel.orderOut(nil); clockPanel.orderOut(nil) }
     @objc func tick() {
-        if protectionProcess?.isRunning == true && ProcessInfo.processInfo.systemUptime - protectionHeartbeat >= 5 {
-            sendProtection(["action": "heartbeat"]); protectionHeartbeat = ProcessInfo.processInfo.systemUptime
-        }
+        maintainProtectionService()
         checkVersionIfNeeded()
         if Date().timeIntervalSince(ipLastAttempt) >= 300 { refreshIP() }
         let rect = targetWindow()
@@ -1378,8 +1388,9 @@ final class Overlay: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     @objc func refreshNetworkIPMenu() { refreshNetworkIP() }
     func refreshNetworkIP() {
-        if protectionEnabled { sendProtection(["action": "verify"]) }
-        else { refreshIP() }
+        if !protectionEnabled { refreshIP() }
+        else if protectionProcess == nil { startProtectionService() }
+        else { sendProtection(["action": "verify"]) }
     }
     @objc func refresh() {
         guard query == nil, usageSchedule.allows(Date().timeIntervalSince1970) else { return }

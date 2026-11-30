@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.3.5
+
+- Automatically restart an exited Exit IP protection service while protection is enabled. Check again can restart it immediately. The proxy blocks traffic until the new IP check matches the allowlist.
+
 ## 1.3.4
 
 - Reduce HTTP 429 rate limits by polling usage only while Claude is in the foreground, when opening the control panel, on initial startup without a snapshot, or when an availability alert is due; widen automatic intervals to 10 minutes normally and 3 minutes for due resets/alerts (stale threshold 20 minutes).
