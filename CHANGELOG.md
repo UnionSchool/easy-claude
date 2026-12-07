@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.3.6
+
+- Allow literal private IPv4 LAN/Tailscale traffic (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`) through the local proxy (`127.0.0.1:18197`, both plain HTTP and non-443 `CONNECT`) and include those ranges in `NO_PROXY`, while keeping all public domains and public IPs strictly gated by Exit IP protection (`CONNECT :443` only, excluding link-local `169.254.0.0/16`).
+
 ## 1.3.5
 
 - Automatically restart an exited Exit IP protection service while protection is enabled. Check again can restart it immediately. The proxy blocks traffic until the new IP check matches the allowlist.

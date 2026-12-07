@@ -1,15 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import http from 'node:http';
+import net from 'node:net';
+import { once } from 'node:events';
 import { Guard, createExitIPProbe, parseIPResponse, EXIT_IP_URLS } from '../src/ip-guard/guard.js';
-import { proxyEnvironment, runProtectedCode } from '../src/ip-guard/launcher.js';
+import { createGateway, isPrivateIPv4 } from '../src/ip-guard/gateway.js';
+import { DEFAULT_NO_PROXY, proxyEnvironment, runProtectedCode } from '../src/ip-guard/launcher.js';
 
-test('固定本机代理环境，只绕过本机地址且不修改原环境', () => {
+test('固定本机代理环境，绕过本机与私网段且不修改原环境', () => {
   const env = { PATH: '/test', NO_PROXY: '*', https_proxy: 'http://old' };
   const result = proxyEnvironment(12345, env);
   assert.equal(result.HTTPS_PROXY, 'http://127.0.0.1:12345');
-  assert.equal(result.no_proxy, 'localhost,127.0.0.1,::1,.local');
+  assert.equal(result.no_proxy, DEFAULT_NO_PROXY);
   assert.equal(result.NO_PROXY, result.no_proxy);
+  assert.match(result.NO_PROXY, /10\.0\.0\.0\/8/);
+  assert.match(result.NO_PROXY, /172\.16\.0\.0\/12/);
+  assert.match(result.NO_PROXY, /192\.168\.0\.0\/16/);
+  assert.match(result.NO_PROXY, /100\.64\.0\.0\/10/);
   assert.equal(env.NO_PROXY, '*');
   for (const port of [0, 65536, '12345', 1.5]) assert.throws(() => proxyEnvironment(port));
 });
@@ -133,5 +141,75 @@ test('保护检测首源超时或网络失败时切备用，备用成功仍须�
     assert.equal(guard.lastIP, '198.51.100.9');
     assert.equal(guard.reason, '出口不在白名单');
     assert.equal(guard.usable(), false);
+  }
+});
+
+test('isPrivateIPv4 仅匹配 RFC 1918 与 100.64.0.0/10，拒绝公网、回环、元数据与域名', () => {
+  for (const ip of ['10.0.1.8', '10.255.255.254', '172.16.0.1', '172.31.255.254', '192.168.1.1', '100.64.0.1', '100.127.255.254']) {
+    assert.equal(isPrivateIPv4(ip), true, ip);
+  }
+  for (const host of ['127.0.0.1', '169.254.169.254', '172.15.255.255', '172.32.0.1', '100.63.255.255', '100.128.0.1', '8.8.8.8', '1.1.1.1', 'claude.ai', '::1', '10.1', '']) {
+    assert.equal(isPrivateIPv4(host), false, host);
+  }
+});
+
+test('网关放行字面私网 HTTP 与任意端口 CONNECT，公网流量仍严格受 18197 监控与拦截', async t => {
+  const origin = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(`ok:${req.method}:${req.url}`);
+  });
+  origin.listen(0, '127.0.0.1'); await once(origin, 'listening');
+  const originPort = origin.address().port;
+  t.after(() => new Promise(r => origin.close(r)));
+
+  const guard = new Guard({ allowed: ['203.0.113.1'], probe: async () => '203.0.113.1' });
+  t.after(() => guard.revoke());
+  // 模拟保护开启但尚未放行公网（guard.usable() === false）
+  guard.enable();
+  const gateway = createGateway(guard, null, {
+    isPrivateHost: host => host === '127.0.0.1' || isPrivateIPv4(host)
+  });
+  gateway.server.listen(0, '127.0.0.1'); await once(gateway.server, 'listening');
+  const proxyPort = gateway.server.address().port;
+  t.after(() => gateway.close());
+
+  const httpViaProxy = path => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: proxyPort, method: 'GET', path }, res => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, body }));
+    });
+    req.on('error', reject); req.end();
+  });
+
+  // 1. 私网明文 HTTP 放行，不再返回 405
+  const ok = await httpViaProxy(`http://127.0.0.1:${originPort}/nas/ping?x=1`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body, 'ok:GET:/nas/ping?x=1');
+
+  // 2. 公网域名、公网 IP 与云元数据明文 HTTP 仍返回 405
+  for (const url of ['http://claude.ai/', 'http://1.1.1.1/', 'http://169.254.169.254/latest/meta-data/']) {
+    const denied = await httpViaProxy(url);
+    assert.equal(denied.status, 405, url);
+  }
+
+  const connectViaProxy = target => new Promise((resolve, reject) => {
+    const sock = net.connect({ host: '127.0.0.1', port: proxyPort });
+    sock.on('error', reject);
+    sock.on('connect', () => sock.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
+    sock.once('data', data => resolve({ sock, head: data.toString() }));
+  });
+
+  // 3. 私网非 443 端口 CONNECT 放行
+  const privTunnel = await connectViaProxy(`127.0.0.1:${originPort}`);
+  assert.match(privTunnel.head, /200 Connection Established/);
+  privTunnel.sock.destroy();
+
+  // 4. 公网域名 443（保护未放行时）与公网非 443 端口仍返回 403
+  for (const target of ['claude.ai:443', 'api.anthropic.com:443', 'claude.ai:8443', '169.254.169.254:80']) {
+    const denied = await connectViaProxy(target);
+    assert.match(denied.head, /403 Forbidden/, target);
+    denied.sock.destroy();
   }
 });

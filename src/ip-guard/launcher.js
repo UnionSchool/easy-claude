@@ -6,6 +6,8 @@ import { L } from '../language.js';
 
 export const DEFAULT_PROXY_PORT = 18197;
 export const DEFAULT_PROXY_URL = `http://127.0.0.1:${DEFAULT_PROXY_PORT}`;
+export const LEGACY_NO_PROXY = 'localhost,127.0.0.1,::1,.local';
+export const DEFAULT_NO_PROXY = `${LEGACY_NO_PROXY},10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10`;
 
 export function controlPath(env = process.env) {
   return join(env.EASY_CLAUDE_GUARD_DIR || join(tmpdir(), `easy-claude-guard-${process.getuid()}`), 'control.sock');
@@ -15,7 +17,7 @@ export function proxyEnvironment(port, env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid proxy port');
   const proxy = `http://127.0.0.1:${port}`;
   return { ...env, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, http_proxy: proxy, https_proxy: proxy,
-    ALL_PROXY: proxy, all_proxy: proxy, NO_PROXY: 'localhost,127.0.0.1,::1,.local', no_proxy: 'localhost,127.0.0.1,::1,.local' };
+    ALL_PROXY: proxy, all_proxy: proxy, NO_PROXY: DEFAULT_NO_PROXY, no_proxy: DEFAULT_NO_PROXY };
 }
 
 export function readGuardStatus({ path = controlPath(), timeout = 2000 } = {}) {

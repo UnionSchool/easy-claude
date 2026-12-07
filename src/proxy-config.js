@@ -4,7 +4,7 @@ import { homedir, userInfo } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
-import { DEFAULT_PROXY_PORT, DEFAULT_PROXY_URL, proxyEnvironment } from './ip-guard/launcher.js';
+import { DEFAULT_PROXY_PORT, DEFAULT_PROXY_URL, LEGACY_NO_PROXY, proxyEnvironment } from './ip-guard/launcher.js';
 
 const run = promisify(execFile);
 const wanted = proxyEnvironment(DEFAULT_PROXY_PORT, {});
@@ -160,7 +160,8 @@ export async function changeProxy(action, { paths = proxyPaths(), admin = admini
       original = json(backup.data);
     }
     for (const key of keys) {
-      if (next.env[key] !== wanted[key]) continue;
+      const owned = next.env[key] === wanted[key] || (key.toLowerCase() === 'no_proxy' && next.env[key] === LEGACY_NO_PROXY);
+      if (!owned) continue;
       if (Object.hasOwn(original.env || {}, key)) next.env[key] = original.env[key];
       else delete next.env[key];
     }
