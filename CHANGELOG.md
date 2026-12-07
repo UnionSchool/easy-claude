@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.3.8
+
+- Scope Exit IP protection gating on `127.0.0.1:18197` strictly to Claude core and companion/risk-control domains (`anthropic.com`, `claude.ai`, `claude.com`, `claude.app`, `claudeusercontent.com`, `claudemcpcontent.com`, `statsigapi.net`, `featuregates.org`, `sentry.io`, `intercom.io`, `hcaptcha.com`, `challenges.cloudflare.com`, `www.cloudflare.com`, `cloudflareinsights.com`, `withpersona.com`, `stripe.com`, `stripe.network`, `stripecdn.com`, `servd-anthropic-website.b-cdn.net`). Pass all other non-Claude requests (such as GitHub, LAN services, and normal web pages over HTTP or any port) straight through to system/router routing while continuing to block cloud metadata (`169.254.0.0/16`).
+
 ## 1.3.7
 
 - Register a hidden standard Edit main menu (`Cmd+Z`, `Cmd+Shift+Z`, `Cmd+X`, `Cmd+C`, `Cmd+V`, `Cmd+A`) on launch so text fields in the control panel (such as the IP allowlist input) support paste and standard editing shortcuts.

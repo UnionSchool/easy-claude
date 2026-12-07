@@ -5,7 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
 import { Guard, createExitIPProbe, parseIPResponse, EXIT_IP_URLS } from '../src/ip-guard/guard.js';
-import { createGateway, isPrivateIPv4 } from '../src/ip-guard/gateway.js';
+import { createGateway, isBlockedMetadataIPv4, isGuardedHost, isPrivateIPv4 } from '../src/ip-guard/gateway.js';
 import { DEFAULT_NO_PROXY, proxyEnvironment, runProtectedCode } from '../src/ip-guard/launcher.js';
 
 test('固定本机代理环境，绕过本机与私网段且不修改原环境', () => {
@@ -153,7 +153,26 @@ test('isPrivateIPv4 仅匹配 RFC 1918 与 100.64.0.0/10，拒绝公网、回环
   }
 });
 
-test('网关放行字面私网 HTTP 与任意端口 CONNECT，公网流量仍严格受 18197 监控与拦截', async t => {
+test('isGuardedHost 仅匹配 Claude 核心及伴生/风控域名，不拦 GitHub、内网与普通站点', () => {
+  for (const host of [
+    'claude.ai', 'api.claude.ai', 'claude.com', 'anthropic.com', 'api.anthropic.com',
+    'a.claudeusercontent.com', 'claudemcpcontent.com', 'claude.app',
+    'statsigapi.net', 'prod.featuregates.org', 'o1.ingest.sentry.io',
+    'widget.intercom.io', 'js.hcaptcha.com', 'challenges.cloudflare.com',
+    'www.cloudflare.com', 'static.cloudflareinsights.com',
+    'withpersona.com', 'api.stripe.com', 'm.stripe.network', 'js.stripecdn.com',
+    'servd-anthropic-website.b-cdn.net', 'API.ANTHROPIC.COM.'
+  ]) {
+    assert.equal(isGuardedHost(host), true, host);
+  }
+  for (const host of ['github.com', 'api.github.com', '10.0.1.8', '127.0.0.1', 'example.com', 'notclaude.ai', 'myanthropic.com', 'cloudflare.com', '']) {
+    assert.equal(isGuardedHost(host), false, host);
+  }
+  assert.equal(isBlockedMetadataIPv4('169.254.169.254'), true);
+  assert.equal(isBlockedMetadataIPv4('10.0.1.8'), false);
+});
+
+test('网关仅拦截 Claude 域名与云元数据，非 Claude HTTP/CONNECT 直接透传', async t => {
   const origin = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end(`ok:${req.method}:${req.url}`);
@@ -164,11 +183,9 @@ test('网关放行字面私网 HTTP 与任意端口 CONNECT，公网流量仍严
 
   const guard = new Guard({ allowed: ['203.0.113.1'], probe: async () => '203.0.113.1' });
   t.after(() => guard.revoke());
-  // 模拟保护开启但尚未放行公网（guard.usable() === false）
+  // 模拟保护开启但出口 IP 尚未放行（guard.usable() === false）
   guard.enable();
-  const gateway = createGateway(guard, null, {
-    isPrivateHost: host => host === '127.0.0.1' || isPrivateIPv4(host)
-  });
+  const gateway = createGateway(guard);
   gateway.server.listen(0, '127.0.0.1'); await once(gateway.server, 'listening');
   const proxyPort = gateway.server.address().port;
   t.after(() => gateway.close());
@@ -183,13 +200,13 @@ test('网关放行字面私网 HTTP 与任意端口 CONNECT，公网流量仍严
     req.on('error', reject); req.end();
   });
 
-  // 1. 私网明文 HTTP 放行，不再返回 405
+  // 1. 非 Claude 明文 HTTP 直接透传，不再返回 405
   const ok = await httpViaProxy(`http://127.0.0.1:${originPort}/nas/ping?x=1`);
   assert.equal(ok.status, 200);
   assert.equal(ok.body, 'ok:GET:/nas/ping?x=1');
 
-  // 2. 公网域名、公网 IP 与云元数据明文 HTTP 仍返回 405
-  for (const url of ['http://claude.ai/', 'http://1.1.1.1/', 'http://169.254.169.254/latest/meta-data/']) {
+  // 2. Claude 域名与云元数据明文 HTTP 仍返回 405
+  for (const url of ['http://claude.ai/', 'http://api.anthropic.com/', 'http://169.254.169.254/latest/meta-data/']) {
     const denied = await httpViaProxy(url);
     assert.equal(denied.status, 405, url);
   }
@@ -201,12 +218,12 @@ test('网关放行字面私网 HTTP 与任意端口 CONNECT，公网流量仍严
     sock.once('data', data => resolve({ sock, head: data.toString() }));
   });
 
-  // 3. 私网非 443 端口 CONNECT 放行
-  const privTunnel = await connectViaProxy(`127.0.0.1:${originPort}`);
-  assert.match(privTunnel.head, /200 Connection Established/);
-  privTunnel.sock.destroy();
+  // 3. 非 Claude 任意端口 CONNECT 直接透传（即使保护阻断中也不误伤）
+  const passthroughTunnel = await connectViaProxy(`127.0.0.1:${originPort}`);
+  assert.match(passthroughTunnel.head, /200 Connection Established/);
+  passthroughTunnel.sock.destroy();
 
-  // 4. 公网域名 443（保护未放行时）与公网非 443 端口仍返回 403
+  // 4. Claude 域名 443（保护未放行时）、Claude 非 443 端口、云元数据仍严格返回 403
   for (const target of ['claude.ai:443', 'api.anthropic.com:443', 'claude.ai:8443', '169.254.169.254:80']) {
     const denied = await connectViaProxy(target);
     assert.match(denied.head, /403 Forbidden/, target);

@@ -2,6 +2,44 @@ import http from 'node:http';
 import net from 'node:net';
 import { Transform } from 'node:stream';
 
+const GUARDED_EXACT_HOSTS = new Set([
+  'challenges.cloudflare.com',
+  'www.cloudflare.com',
+  'servd-anthropic-website.b-cdn.net',
+]);
+
+const GUARDED_SUFFIX_HOSTS = [
+  'anthropic.com',
+  'claude.ai',
+  'claude.com',
+  'claude.app',
+  'claudeusercontent.com',
+  'claudemcpcontent.com',
+  'statsigapi.net',
+  'featuregates.org',
+  'sentry.io',
+  'intercom.io',
+  'hcaptcha.com',
+  'cloudflareinsights.com',
+  'withpersona.com',
+  'stripe.com',
+  'stripe.network',
+  'stripecdn.com',
+];
+
+export function isGuardedHost(host) {
+  if (typeof host !== 'string' || !host) return false;
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (GUARDED_EXACT_HOSTS.has(h)) return true;
+  return GUARDED_SUFFIX_HOSTS.some(suffix => h === suffix || h.endsWith(`.${suffix}`));
+}
+
+export function isBlockedMetadataIPv4(host) {
+  if (typeof host !== 'string' || net.isIP(host) !== 4) return false;
+  const [a, b] = host.split('.').map(Number);
+  return a === 169 && b === 254;
+}
+
 export function isPrivateIPv4(host) {
   if (typeof host !== 'string' || net.isIP(host) !== 4) return false;
   const [a, b] = host.split('.').map(Number);
@@ -11,36 +49,37 @@ export function isPrivateIPv4(host) {
     || (a === 100 && b >= 64 && b <= 127);
 }
 
-function parsePrivateHttpTarget(rawUrl, allowPrivate) {
+function parsePassthroughHttpTarget(rawUrl, isGuarded) {
   let url;
   try { url = new URL(rawUrl); } catch { return null; }
   if (url.protocol !== 'http:') return null;
-  if (!allowPrivate(url.hostname)) return null;
+  const host = url.hostname;
+  if (!host || isGuarded(host) || isBlockedMetadataIPv4(host)) return null;
   const port = url.port ? Number(url.port) : 80;
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  return { host: url.hostname, port, path: url.pathname + url.search };
+  return { host, port, path: url.pathname + url.search };
 }
 
-export function createGateway(guard, targets = null, { isPrivateHost = isPrivateIPv4 } = {}) {
+export function createGateway(guard, targets = null, { isGuarded = isGuardedHost } = {}) {
   const sockets = new Set();
   const guardedSockets = new Set();
   const closeGuarded = () => { for (const socket of guardedSockets) socket.destroy(); };
   const closeAll = () => { for (const socket of sockets) socket.destroy(); };
   guard.on('blocked', closeGuarded);
   const server = http.createServer((req, res) => {
-    const target = targets ? null : parsePrivateHttpTarget(req.url, isPrivateHost);
+    const target = targets ? null : parsePassthroughHttpTarget(req.url, isGuarded);
     if (!target) { res.writeHead(405); res.end(); return; }
     const headers = { ...req.headers };
     delete headers['proxy-connection'];
     delete headers['proxy-authorization'];
     const upstream = http.request({
-      hostname: target.host, port: target.port, family: 4,
+      hostname: target.host, port: target.port,
       path: target.path, method: req.method, headers
     }, upRes => {
       res.writeHead(upRes.statusCode || 502, upRes.headers);
       upRes.pipe(res);
     });
-    upstream.setTimeout(15000, () => upstream.destroy(new Error('timeout')));
+    upstream.setTimeout(30000, () => upstream.destroy(new Error('timeout')));
     upstream.on('error', () => {
       if (!res.headersSent) res.writeHead(502);
       res.end();
@@ -48,7 +87,7 @@ export function createGateway(guard, targets = null, { isPrivateHost = isPrivate
     req.on('aborted', () => upstream.destroy());
     req.pipe(upstream);
   });
-  server.headersTimeout = 5000; server.requestTimeout = 5000;
+  server.headersTimeout = 10000; server.requestTimeout = 0;
   server.on('connection', socket => {
     sockets.add(socket); socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => {});
@@ -63,9 +102,13 @@ export function createGateway(guard, targets = null, { isPrivateHost = isPrivate
         const match = /^([a-zA-Z0-9.-]+):(\d{1,5})$/.exec(req.url);
         if (match && match[1].length <= 253 && !match[1].startsWith('-')) {
           const host = match[1], port = Number(match[2]);
-          if (port >= 1 && port <= 65535) {
-            if (isPrivateHost(host)) { target = { host, port, family: 4 }; bypass = true; }
-            else if (port === 443) target = { host, port: 443, family: 4 };
+          if (port >= 1 && port <= 65535 && !isBlockedMetadataIPv4(host)) {
+            if (isGuarded(host)) {
+              if (port === 443) target = { host, port: 443, family: 4 };
+            } else {
+              target = { host, port };
+              bypass = true;
+            }
           }
         }
       }

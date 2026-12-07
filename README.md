@@ -18,9 +18,9 @@ Below Local proxy, click green Start Claude proxy to back up and configure Deskt
 
 [Setup, proxy configuration and removal](docs/exit-ip-protection.md) · [Development verification](docs/版本/出口IP保护开发管理.md)
 
-## v1.3.7 release notes
+## v1.3.8 release notes
 
-Register a hidden standard Edit menu on launch so text inputs in the control panel (such as the Exit IP allowlist field) support `Cmd+V` paste and standard cut/copy/select-all/undo/redo shortcuts.
+Scope Exit IP protection on `127.0.0.1:18197` strictly to Claude core and companion/risk-control domains (`CONNECT :443` only; immediate disconnect when the exit IP is not allowlisted). All other non-Claude traffic (GitHub, LAN services, HTTP/non-443 tools and web pages) passes straight through to system/router routing while `169.254.0.0/16` stays blocked.
 
 [Release history](CHANGELOG.md)
 
