@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.3.7
+
+- Register a hidden standard Edit main menu (`Cmd+Z`, `Cmd+Shift+Z`, `Cmd+X`, `Cmd+C`, `Cmd+V`, `Cmd+A`) on launch so text fields in the control panel (such as the IP allowlist input) support paste and standard editing shortcuts.
+
 ## 1.3.6
 
 - Allow literal private IPv4 LAN/Tailscale traffic (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`) through the local proxy (`127.0.0.1:18197`, both plain HTTP and non-443 `CONNECT`) and include those ranges in `NO_PROXY`, while keeping all public domains and public IPs strictly gated by Exit IP protection (`CONNECT :443` only, excluding link-local `169.254.0.0/16`).

@@ -1064,6 +1064,7 @@ final class Overlay: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     var claudeHome = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeStandardEditMainMenu()
         UNUserNotificationCenter.current().delegate = self
         let args = CommandLine.arguments
         guard args.count >= 4 else { NSApp.terminate(nil); return }
@@ -1914,6 +1915,25 @@ func runControlChecks() {
     print("操作面板：正常/耗尽/较晚恢复/认证/失败/未知、模板图标及展开高度检查通过")
 }
 
+@MainActor
+func makeStandardEditMainMenu() -> NSMenu {
+    let mainMenu = NSMenu()
+    let editMenuItem = NSMenuItem()
+    let editMenu = NSMenu(title: "Edit")
+    editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    let redoItem = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+    redoItem.keyEquivalentModifierMask = [.command, .shift]
+    editMenu.addItem(redoItem)
+    editMenu.addItem(.separator())
+    editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editMenuItem.submenu = editMenu
+    mainMenu.addItem(editMenuItem)
+    return mainMenu
+}
+
 @main
 struct Main {
     @MainActor static func main() {
@@ -2131,7 +2151,13 @@ struct Main {
             assert(ringOrigin(in: bounds, inset: CGPoint(x: 138, y: 4)) == CGPoint(x: 238, y: 104))
             assert(ringOrigin(in: bounds, inset: CGPoint(x: -100, y: -100)) == CGPoint(x: 100, y: 100))
             assert(ringOrigin(in: bounds, inset: CGPoint(x: 9999, y: 9999)) == CGPoint(x: 868, y: 668))
-            print("Swift 圆环颜色与窗口坐标检查通过")
+            let editItems = makeStandardEditMainMenu().items.first?.submenu?.items ?? []
+            let editActions = Set(editItems.compactMap { $0.action?.description })
+            for expected in ["undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"] {
+                assert(editActions.contains(expected), "missing standard edit action \(expected)")
+            }
+            assert(editItems.first { $0.action == #selector(NSText.paste(_:)) }?.keyEquivalent == "v")
+            print("Swift 圆环颜色、窗口坐标与标准 Edit 菜单检查通过")
             return
         }
         if CommandLine.arguments.contains("--quit-running") {
