@@ -1,5 +1,10 @@
 # 更新记录
 
+## 1.4.0
+
+- Add cross-platform headless Exit IP protection (`easy-claude guard`) supporting Linux (Ubuntu / Debian / Docker / x86_64 & ARM64), Windows (native named pipes & WSL), and macOS: `easy-claude guard`, `guard init`, `guard status [--json]`, and `guard proxy <on|off|status>` (safely backs up and restores `~/.claude/settings.json` `env` so plain `claude` routes through `127.0.0.1:18197` automatically).
+- Enable `easy-claude protected` on Linux and Windows in addition to macOS, with `EASY_CLAUDE_BIN` override and fail-closed startup when the guard daemon is offline or blocking.
+
 ## 1.3.8
 
 - Scope Exit IP protection gating on `127.0.0.1:18197` strictly to Claude core and companion/risk-control domains (`anthropic.com`, `claude.ai`, `claude.com`, `claude.app`, `claudeusercontent.com`, `claudemcpcontent.com`, `statsigapi.net`, `featuregates.org`, `sentry.io`, `intercom.io`, `hcaptcha.com`, `challenges.cloudflare.com`, `www.cloudflare.com`, `cloudflareinsights.com`, `withpersona.com`, `stripe.com`, `stripe.network`, `stripecdn.com`, `servd-anthropic-website.b-cdn.net`). Pass all other non-Claude requests (such as GitHub, LAN services, and normal web pages over HTTP or any port) straight through to system/router routing while continuing to block cloud metadata (`169.254.0.0/16`).

@@ -20,9 +20,9 @@ Claude App 与 Claude Code CLI 共用固定本机代理 **http://127.0.0.1:18197
 
 [安装、代理配置、关闭与卸载](docs/出口IP保护.md) · [开发验证记录](docs/版本/出口IP保护开发管理.md)
 
-## v1.3.8 更新说明
+## v1.4.0 更新说明
 
-将 `127.0.0.1:18197` 出口 IP 保护精确收敛到 Claude 核心及伴生/风控域名（仅放行 `CONNECT :443`，出口 IP 异常立即断流拦截）；其余非 Claude 流量（GitHub、内网服务、普通 HTTP/非 443 网站等）直接透传交给系统/路由器分流，云元数据段 `169.254.0.0/16` 继续拦截。
+新增跨平台无头出口 IP 保护（`easy-claude guard`），支持 Linux（Ubuntu / Debian / Docker，兼容 x86_64 与 ARM64）、Windows 原生与 WSL 及 macOS：提供 `guard init`、`guard`、`guard status [--json]` 与 `guard proxy on|off|status`（自动备份/恢复 `~/.claude/settings.json` 的 `env`，配置后直接运行 `claude` 即可自动受保护）；同步放开 `easy-claude protected` 支持 macOS、Linux 与 Windows。
 
 [历史版本](CHANGELOG.md)
 
